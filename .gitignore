@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# Local data and secrets
+data/
+*.duckdb
+*.duckdb.wal
+.env
+.env.*
+!.env.example
+
+# IaC
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+
+# Editor and tooling
+.vscode/
+.idea/
+.DS_Store
+CLAUDE.md
+.claude/

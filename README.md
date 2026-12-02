@@ -1,0 +1,77 @@
+# Azure FinOps Agent
+
+A read-only FinOps agent for Azure **and** the developer tools that now sit on the same bill: GitHub Enterprise, GitHub Copilot, Claude, and Replit. It answers questions like *"what is this cost?"*, *"why did it go up?"*, and *"how do I reduce it?"* with numbers taken from queries, never from the model.
+
+> Status: milestone 1 of 5 (data layer). See [Roadmap](#roadmap).
+
+## Design principles
+
+1. **The AI explains, the data decides.** Every number comes from a parameterized query over FOCUS data. The model never writes SQL.
+2. **Read-only by design.** The agent finds savings and writes recommendations. People approve and make changes.
+3. **One standard format.** All sources are normalized to [FOCUS](https://focus.finops.org/) so Azure and SaaS costs can be compared side by side.
+4. **Enterprise-ready.** Runs on Azure AI Foundry with Entra ID and private networking; the model (GPT or Claude) is a setting.
+
+## Architecture
+
+```text
+Sources                          Store                    Logic                 Interface
+Azure Cost exports (FOCUS) ──┐
+Azure Advisor, Resource Graph├──> Parquet + DuckDB ──>  Savings rules ──┐
+GitHub and Copilot billing   │    (Azure Data Explorer   Forecasts      ├──> Agent (read-only tools)
+Claude and Replit usage   ───┘     at scale)                            │     ├─ Streamlit dashboard + chat
+                                                                        │     ├─ Weekly report
+                                                                        └──── └─ MCP server (Claude Code, Copilot)
+```
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+finops generate --out data/demo          # synthetic FOCUS data with planted waste
+finops summary --data data/demo --by provider
+finops summary --data data/demo --by service --days 30
+pytest
+```
+
+### Use your own Azure costs
+
+1. In Cost Management, create a scheduled export with the **FOCUS** dataset to a storage account.
+2. Download the export files, then:
+
+```bash
+finops import path/to/export-folder --out data/azure
+finops summary --data data/azure --by resource_group
+```
+
+## Synthetic data
+
+`finops generate` builds 120 days of data for a fictional company (Contoso Dental): about $119K a month across Azure, GitHub, Claude, and Replit. It plants known waste so the rules and the agent can be tested against known answers (`findings.json`):
+
+| Planted finding | Example |
+| --- | --- |
+| Unattached managed disks | `disk-orphan-01..03` |
+| VM stopped but not deallocated | `vm-legacy-test01` |
+| Oversized VM (3% CPU) | `vm-erp-batch01` |
+| Empty App Service plan | `asp-sandbox-dev` |
+| Unassociated public IPs | `pip-unused-01..02` |
+| Missing `costCenter` tag | sandbox resources |
+| Cost spikes | AKS scale-out, Log Analytics ingestion |
+| Inactive tool seats (60+ days) | GitHub, Copilot, Claude, Replit |
+
+All names, IDs, and prices are illustrative.
+
+## Roadmap
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 1 | Data layer: FOCUS schema, synthetic generator, Azure export import, DuckDB store | Done |
+| 2 | Cost explorer: trends, top movers, month-end forecast | Next |
+| 3 | Savings rules with estimated monthly savings | Planned |
+| 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Planned |
+| 5 | Streamlit UI, IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Planned |
+
+## License
+
+MIT
