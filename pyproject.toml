@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+azure = ["azure-identity>=1.17", "requests>=2.32"]
 
 [project.scripts]
 finops = "finops_agent.cli:main"

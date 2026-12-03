@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 from datetime import date, timedelta
 
-from . import synthetic
+import pandas as pd
+
+from . import analytics, synthetic
 from .importers import import_azure_export
 from .store import DIMENSIONS, CostStore
 
@@ -35,6 +37,56 @@ def _cmd_summary(args: argparse.Namespace) -> None:
         print(f"  {str(row[0])[:48]:<48} ${row[1]:>12,.2f}")
 
 
+def _window(store: CostStore, days: int):
+    lo, hi = store.date_range()
+    return max(lo, hi - timedelta(days=days - 1)), hi
+
+
+def _cmd_trends(args: argparse.Namespace) -> None:
+    store = CostStore(args.data)
+    start, end = _window(store, args.days)
+    df = analytics.compare_periods(store, args.by, start, end, limit=args.top)
+    print(f"{start} to {end} vs the previous {args.days} days, by {args.by}\n")
+    print(f"  {'':<44} {'current':>11} {'previous':>11} {'change':>11} {'%':>7}")
+    for r in df.itertuples(index=False):
+        pct = "new" if pd.isna(r.change_pct) else f"{r.change_pct:+.1f}%"
+        print(f"  {str(r[0])[:44]:<44} {r.current_cost:>11,.2f} {r.previous_cost:>11,.2f} "
+              f"{r.change:>+11,.2f} {pct:>7}")
+
+
+def _cmd_anomalies(args: argparse.Namespace) -> None:
+    store = CostStore(args.data)
+    found = analytics.anomalies(store, args.by, recent_days=args.recent, baseline_days=args.baseline,
+                                threshold=args.threshold, min_daily=args.min_daily)
+    if not found:
+        print("No anomalies above the threshold.")
+        return
+    print(f"Last {args.recent} days vs the {args.baseline} days before, by {args.by}\n")
+    for a in found:
+        ratio = "new" if a.ratio == float("inf") else f"x{a.ratio:.2f}"
+        print(f"  {a.key[:44]:<44} {a.baseline_daily:>9,.2f}/day -> {a.recent_daily:>9,.2f}/day "
+              f"{ratio:>7}  ~${a.extra_per_month:,.0f}/month extra")
+
+
+def _cmd_forecast(args: argparse.Namespace) -> None:
+    f = analytics.month_end_forecast(CostStore(args.data))
+    print(f"Month {f.month}, data through {f.as_of} ({f.days_elapsed} of {f.days_in_month} days)")
+    print(f"  Month to date:      ${f.month_to_date:,.2f}")
+    print(f"  Daily run rate:     ${f.daily_run_rate:,.2f}")
+    print(f"  Month-end forecast: ${f.forecast_month_end:,.2f}")
+    if f.previous_month is not None:
+        print(f"  Previous month:     ${f.previous_month:,.2f} ({f.change_vs_previous_pct:+.1f}%)")
+
+
+def _cmd_pull(args: argparse.Namespace) -> None:
+    from .azure_api import pull_subscription_costs
+
+    end = date.fromisoformat(args.end) if args.end else date.today() - timedelta(days=1)
+    start = date.fromisoformat(args.start) if args.start else end - timedelta(days=89)
+    n = pull_subscription_costs(args.subscription, start, end, args.out)
+    print(f"Pulled {n:,} rows for {start} to {end} into {args.out}/costs.parquet")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="finops", description="Read-only FinOps agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -57,6 +109,33 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--days", type=int, default=30)
     s.add_argument("--top", type=int, default=15)
     s.set_defaults(func=_cmd_summary)
+
+    t = sub.add_parser("trends", help="Compare the last N days with the N days before")
+    t.add_argument("--data", default="data/demo")
+    t.add_argument("--by", default="service", choices=sorted(DIMENSIONS))
+    t.add_argument("--days", type=int, default=30)
+    t.add_argument("--top", type=int, default=15)
+    t.set_defaults(func=_cmd_trends)
+
+    a = sub.add_parser("anomalies", help="Find recent cost spikes")
+    a.add_argument("--data", default="data/demo")
+    a.add_argument("--by", default="resource", choices=sorted(DIMENSIONS))
+    a.add_argument("--recent", type=int, default=7)
+    a.add_argument("--baseline", type=int, default=28)
+    a.add_argument("--threshold", type=float, default=1.3)
+    a.add_argument("--min-daily", type=float, default=1.0)
+    a.set_defaults(func=_cmd_anomalies)
+
+    f = sub.add_parser("forecast", help="Month-end forecast from the recent run rate")
+    f.add_argument("--data", default="data/demo")
+    f.set_defaults(func=_cmd_forecast)
+
+    pl = sub.add_parser("pull", help="Pull costs directly from Azure (Cost Details API, read-only)")
+    pl.add_argument("--subscription", required=True, help="Subscription ID")
+    pl.add_argument("--start", help="YYYY-MM-DD; default 90 days before --end")
+    pl.add_argument("--end", help="YYYY-MM-DD; default yesterday")
+    pl.add_argument("--out", default="data/azure")
+    pl.set_defaults(func=_cmd_pull)
 
     args = p.parse_args(argv)
     args.func(args)

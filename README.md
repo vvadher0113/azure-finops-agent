@@ -2,7 +2,7 @@
 
 A read-only FinOps agent for Azure **and** the developer tools that now sit on the same bill: GitHub Enterprise, GitHub Copilot, Claude, and Replit. It answers questions like *"what is this cost?"*, *"why did it go up?"*, and *"how do I reduce it?"* with numbers taken from queries, never from the model.
 
-> Status: milestone 1 of 5 (data layer). See [Roadmap](#roadmap).
+> Status: milestone 2 of 5 (cost explorer). See [Roadmap](#roadmap).
 
 ## Design principles
 
@@ -32,8 +32,23 @@ pip install -e ".[dev]"
 finops generate --out data/demo          # synthetic FOCUS data with planted waste
 finops summary --data data/demo --by provider
 finops summary --data data/demo --by service --days 30
+finops trends --data data/demo --by service --days 14     # this period vs the one before
+finops anomalies --data data/demo                          # recent cost spikes
+finops forecast --data data/demo                           # month-end forecast
 pytest
 ```
+
+### Connect directly to Azure (no export needed)
+
+Grant your identity **Cost Management Reader** on the subscription, sign in with `az login` (or use a managed identity), then:
+
+```bash
+pip install -e ".[azure]"
+finops pull --subscription <subscription-id> --out data/azure     # last 90 days, read-only
+finops trends --data data/azure --by resource_group
+```
+
+`pull` uses the Cost Details API one month at a time and retries politely when throttled.
 
 ### Use your own Azure costs
 
@@ -71,10 +86,10 @@ All names, IDs, and prices are illustrative.
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Data layer: FOCUS schema, synthetic generator, Azure export import, DuckDB store | Done |
-| 2 | Cost explorer: trends, top movers, month-end forecast | Next |
-| 3 | Savings rules with estimated monthly savings | Planned |
+| 2 | Cost explorer: trends, anomalies, month-end forecast, direct Azure connection | Done |
+| 3 | Savings rules with estimated monthly savings | Next |
 | 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Planned |
-| 5 | Streamlit UI, IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Planned |
+| 5 | Portal (Streamlit), IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Planned |
 
 ## License
 
