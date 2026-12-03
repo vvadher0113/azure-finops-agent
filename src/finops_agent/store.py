@@ -20,8 +20,8 @@ DIMENSIONS = {
     "service": "ServiceName",
     "service_category": "ServiceCategory",
     "subscription": "SubAccountName",
-    "resource_group": "x_ResourceGroupName",
-    "resource": "ResourceName",
+    "resource_group": "lower(x_ResourceGroupName)",  # Azure names are case-insensitive
+    "resource": "lower(ResourceName)",
     "region": "RegionId",
     "charge_category": "ChargeCategory",
     "tag_app": "json_extract_string(Tags, '$.app')",
