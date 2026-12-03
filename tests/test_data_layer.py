@@ -81,3 +81,32 @@ def test_import_fills_missing_focus_columns(tmp_path):
     assert import_azure_focus_export(src, out) == 2
     s = CostStore(out)
     assert s.total_cost(date(2026, 11, 1), date(2026, 11, 2)) == 4.0
+
+
+def test_import_usage_details_csv(tmp_path):
+    from finops_agent.importers import import_azure_export
+
+    rid = ("/subscriptions/1111/resourceGroups/rg-app-dev/providers/"
+           "Microsoft.Web/sites/app-demo-dev")
+    usage = pd.DataFrame({
+        "date": ["11/01/2026", "11/02/2026", "11/02/2026"],
+        "subscriptionName": ["Client Sub"] * 3,
+        "resourceGroupName": ["rg-app-dev", "rg-app-dev", "rg-data"],
+        "meterCategory": ["Azure App Service", "Azure App Service", "Storage"],
+        "costInBillingCurrency": [10.0, 12.5, 3.25],
+        "billingCurrency": ["USD"] * 3,
+        "resourceId": [rid, rid, None],
+        "tags": ['"env": "dev","app": "demo"', '{"env": "dev"}', None],
+    })
+    src = tmp_path / "usage.csv"
+    usage.to_csv(src, index=False, encoding="utf-8-sig")
+    rows, layout = import_azure_export(src, tmp_path / "client")
+    assert (rows, layout) == (3, "usage details")
+    s = CostStore(tmp_path / "client")
+    assert s.total_cost(date(2026, 11, 1), date(2026, 11, 2)) == 25.75
+    by_rg = s.cost_by("resource_group", date(2026, 11, 1), date(2026, 11, 2))
+    assert by_rg.iloc[0].tolist() == ["rg-app-dev", 22.5]
+    by_env = s.cost_by("tag_env", date(2026, 11, 1), date(2026, 11, 2))
+    assert by_env.set_index("tag_env").loc["dev", "cost"] == 22.5
+    by_res = s.cost_by("resource", date(2026, 11, 1), date(2026, 11, 2))
+    assert "app-demo-dev" in set(by_res["resource"])

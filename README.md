@@ -37,8 +37,12 @@ pytest
 
 ### Use your own Azure costs
 
-1. In Cost Management, create a scheduled export with the **FOCUS** dataset to a storage account.
-2. Download the export files, then:
+Either file works; the format is detected automatically:
+
+- **FOCUS export:** Cost Management > Exports > "Cost and usage (FOCUS)" to a storage account.
+- **Usage details CSV:** Billing > Invoices > Download usage, or an "Actual cost" export.
+
+Summary views downloaded from Cost analysis are not enough, because they have no daily rows. Then:
 
 ```bash
 finops import path/to/export-folder --out data/azure

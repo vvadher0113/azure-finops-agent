@@ -13,7 +13,6 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from .synthetic import FOCUS_COLUMNS
 
 # Dimension name -> SQL expression over the costs view. Nothing else is allowed.
 DIMENSIONS = {
@@ -117,31 +116,8 @@ class CostStore:
 
 
 def import_azure_focus_export(source: str | Path, out_dir: str | Path) -> int:
-    """Normalize an Azure Cost Management FOCUS export (CSV, CSV.GZ, or Parquet) into costs.parquet.
+    """Backward-compatible wrapper; see importers.import_azure_export."""
+    from .importers import import_azure_export
 
-    Columns the export lacks are filled with NULL so every query works on real
-    and synthetic data alike. Returns the number of rows written.
-    """
-    source = Path(source)
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    files = sorted(source.rglob("*")) if source.is_dir() else [source]
-    files = [f for f in files if f.suffix in {".csv", ".gz", ".parquet"}]
-    if not files:
-        raise FileNotFoundError(f"No .csv, .csv.gz, or .parquet files under {source}")
-
-    con = duckdb.connect(database=":memory:")
-    frames = []
-    for f in files:
-        reader = "read_parquet" if f.suffix == ".parquet" else "read_csv_auto"
-        frames.append(con.execute(f"SELECT * FROM {reader}(?)", [str(f)]).df())
-    raw = pd.concat(frames, ignore_index=True)
-
-    df = pd.DataFrame({c: raw[c] if c in raw.columns else None for c in FOCUS_COLUMNS})
-    for c in ("BillingPeriodStart", "ChargePeriodStart", "ChargePeriodEnd"):
-        df[c] = pd.to_datetime(df[c], utc=True).dt.tz_localize(None)
-    for c in ("ListCost", "BilledCost", "EffectiveCost", "ConsumedQuantity"):
-        df[c] = pd.to_numeric(df[c], errors="coerce")
-    df["x_SourceSystem"] = df["x_SourceSystem"].fillna("Azure")
-    df.to_parquet(out / "costs.parquet", index=False)
-    return len(df)
+    rows, _ = import_azure_export(source, out_dir)
+    return rows

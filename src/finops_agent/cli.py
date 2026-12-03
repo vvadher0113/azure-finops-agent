@@ -6,7 +6,8 @@ import argparse
 from datetime import date, timedelta
 
 from . import synthetic
-from .store import DIMENSIONS, CostStore, import_azure_focus_export
+from .importers import import_azure_export
+from .store import DIMENSIONS, CostStore
 
 
 def _cmd_generate(args: argparse.Namespace) -> None:
@@ -18,8 +19,8 @@ def _cmd_generate(args: argparse.Namespace) -> None:
 
 
 def _cmd_import(args: argparse.Namespace) -> None:
-    n = import_azure_focus_export(args.source, args.out)
-    print(f"Imported {n:,} rows into {args.out}/costs.parquet")
+    n, layout = import_azure_export(args.source, args.out)
+    print(f"Imported {n:,} rows ({layout} format) into {args.out}/costs.parquet")
 
 
 def _cmd_summary(args: argparse.Namespace) -> None:
@@ -45,7 +46,7 @@ def main(argv: list[str] | None = None) -> None:
     g.add_argument("--seed", type=int, default=42)
     g.set_defaults(func=_cmd_generate)
 
-    i = sub.add_parser("import", help="Import an Azure Cost Management FOCUS export")
+    i = sub.add_parser("import", help="Import Azure cost files (FOCUS export or usage details CSV)")
     i.add_argument("source", help="Export file or folder (CSV, CSV.GZ, or Parquet)")
     i.add_argument("--out", default="data/azure")
     i.set_defaults(func=_cmd_import)
