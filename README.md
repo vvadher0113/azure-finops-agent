@@ -2,7 +2,7 @@
 
 A read-only FinOps agent for Azure **and** the developer tools that now sit on the same bill: GitHub Enterprise, GitHub Copilot, Claude, and Replit. It answers questions like *"what is this cost?"*, *"why did it go up?"*, and *"how do I reduce it?"* with numbers taken from queries, never from the model.
 
-> Status: milestone 2 of 5 (cost explorer). See [Roadmap](#roadmap).
+> Status: milestone 3 of 5 (savings rules). See [Roadmap](#roadmap).
 
 ## Design principles
 
@@ -35,6 +35,7 @@ finops summary --data data/demo --by service --days 30
 finops trends --data data/demo --by service --days 14     # this period vs the one before
 finops anomalies --data data/demo                          # recent cost spikes
 finops forecast --data data/demo                           # month-end forecast
+finops savings --data data/demo --out findings.csv         # waste, evidence, monthly savings
 pytest
 ```
 
@@ -49,6 +50,28 @@ finops trends --data data/azure --by resource_group
 ```
 
 `pull` uses the Cost Details API one month at a time and retries politely when throttled.
+
+For the savings rules, also pull an inventory from Azure Resource Graph (needs **Reader**):
+
+```bash
+finops inventory --subscription <subscription-id> --out data/azure
+finops savings --data data/azure
+```
+
+## Savings rules
+
+| Rule | Finds | Saving estimate | Confidence |
+| --- | --- | --- | --- |
+| `unattached_disk` | Managed disks not attached to a VM | Full monthly cost | High |
+| `stopped_not_deallocated` | VMs stopped but still billed for compute | Full monthly cost | High |
+| `oversized_vm` | Running VMs under 5% average CPU | Half the monthly cost (one size down) | Medium |
+| `empty_app_service_plan` | App Service plans with no apps | Full monthly cost | High |
+| `unassociated_public_ip` | Public IPs attached to nothing | Full monthly cost | High |
+| `inactive_seats` | GitHub, Copilot, Claude, Replit seats idle 60+ days | Seats times price | Medium |
+| `cost_spike` | Resources whose recent daily cost jumped 30% or more | Extra cost per month | Medium |
+| `missing_cost_center_tag` | Resources whose cost cannot be allocated | Governance finding, no direct saving | High |
+
+Rules whose data is missing are skipped and reported, so the same command works on partial real data. Nothing is ever changed: every finding is a recommendation for a person to approve.
 
 ### Use your own Azure costs
 
@@ -87,8 +110,8 @@ All names, IDs, and prices are illustrative.
 | --- | --- | --- |
 | 1 | Data layer: FOCUS schema, synthetic generator, Azure export import, DuckDB store | Done |
 | 2 | Cost explorer: trends, anomalies, month-end forecast, direct Azure connection | Done |
-| 3 | Savings rules with estimated monthly savings | Next |
-| 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Planned |
+| 3 | Savings rules with estimated monthly savings, Resource Graph inventory | Done |
+| 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Next |
 | 5 | Portal (Streamlit), IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Planned |
 
 ## License

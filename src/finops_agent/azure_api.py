@@ -14,6 +14,7 @@ Install the extra first:  pip install -e ".[azure]"
 from __future__ import annotations
 
 import io
+import json
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -121,3 +122,82 @@ def pull_subscription_costs(subscription_id: str, start: date, end: date, out_di
     out.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out / "costs.parquet", index=False)
     return len(df)
+
+
+# ---- Inventory from Azure Resource Graph (read-only) ---------------------------------
+
+RESOURCE_GRAPH_URL = f"{ARM}/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01"
+
+INVENTORY_KQL = """
+resources
+| extend power = tostring(properties.extended.instanceView.powerState.code)
+| extend diskState = tostring(properties.diskState)
+| extend sites = toint(properties.numberOfSites)
+| extend unassociated = isnull(properties.ipConfiguration) and isnull(properties.natGateway)
+| project id, name, type, subscriptionId, resourceGroup, location,
+          sku = coalesce(tostring(sku.name), tostring(properties.hardwareProfile.vmSize)),
+          tags, power, diskState, sites, unassociated
+"""
+
+TYPE_TO_SERVICE = {
+    "microsoft.compute/virtualmachines": "Virtual Machines",
+    "microsoft.compute/disks": "Managed Disks",
+    "microsoft.web/serverfarms": "Azure App Service",
+    "microsoft.network/publicipaddresses": "Public IP Addresses",
+    "microsoft.containerservice/managedclusters": "Azure Kubernetes Service",
+    "microsoft.storage/storageaccounts": "Storage",
+    "microsoft.sql/servers/databases": "Azure SQL Database",
+}
+
+
+def _inventory_row(r: dict) -> dict:
+    rtype = str(r.get("type", "")).lower()
+    service = TYPE_TO_SERVICE.get(rtype, rtype)
+    state, attached = None, None
+    if rtype == "microsoft.compute/virtualmachines":
+        state = {"PowerState/running": "Running", "PowerState/stopped": "Stopped",
+                 "PowerState/deallocated": "Deallocated"}.get(r.get("power") or "", r.get("power"))
+    elif rtype == "microsoft.compute/disks":
+        state = r.get("diskState")
+        attached = (state or "").lower() != "unattached"
+    elif rtype == "microsoft.network/publicipaddresses":
+        state = "Unassociated" if r.get("unassociated") else "Associated"
+        attached = not r.get("unassociated")
+    return {
+        "ResourceId": str(r.get("id", "")).lower(),
+        "ResourceName": r.get("name"),
+        "ResourceType": rtype.split("/")[-1],
+        "ServiceName": service,
+        "SubAccountId": r.get("subscriptionId"),
+        "SubAccountName": r.get("subscriptionId"),
+        "ResourceGroupName": r.get("resourceGroup"),
+        "RegionId": r.get("location"),
+        "SkuId": r.get("sku"),
+        "State": state,
+        "Attached": attached,
+        "AvgCpu7d": None,  # needs Azure Monitor metrics; added in a later milestone
+        "ChildCount": r.get("sites") if rtype == "microsoft.web/serverfarms" else None,
+        "Tags": json.dumps(r.get("tags") or {}, sort_keys=True),
+    }
+
+
+def pull_inventory(subscription_ids: list[str], out_dir: str | Path,
+                   client: CostDetailsClient | None = None) -> int:
+    """Query Resource Graph for the subscriptions and write out_dir/resources.parquet."""
+    client = client or CostDetailsClient()
+    rows, skip = [], None
+    while True:
+        body = {"subscriptions": subscription_ids, "query": INVENTORY_KQL,
+                "options": {"$top": 1000, **({"$skipToken": skip} if skip else {})}}
+        resp = client._request("POST", RESOURCE_GRAPH_URL, json=body)
+        if resp.status_code != 200:
+            raise RuntimeError(f"Resource Graph query failed ({resp.status_code}): {resp.text[:300]}")
+        payload = resp.json()
+        rows += [_inventory_row(r) for r in payload.get("data", [])]
+        skip = payload.get("$skipToken")
+        if not skip:
+            break
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_parquet(out / "resources.parquet", index=False)
+    return len(rows)

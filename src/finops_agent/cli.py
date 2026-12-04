@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import analytics, synthetic
+from . import analytics, savings, synthetic
 from .importers import import_azure_export
 from .store import DIMENSIONS, CostStore
 
@@ -87,6 +87,38 @@ def _cmd_pull(args: argparse.Namespace) -> None:
     print(f"Pulled {n:,} rows for {start} to {end} into {args.out}/costs.parquet")
 
 
+def _cmd_savings(args: argparse.Namespace) -> None:
+    report = savings.run(CostStore(args.data), window_days=args.days)
+    money = [f for f in report.findings if f.monthly_saving > 0]
+    other = [f for f in report.findings if f.monthly_saving <= 0]
+    print(f"Savings review as of {report.as_of} (last {report.window_days} days of cost)\n")
+    print(f"  Estimated savings: ${report.total_monthly_saving:,.2f}/month "
+          f"(${report.total_monthly_saving * 12:,.0f}/year) from {len(money)} findings\n")
+    for f in money[:args.top]:
+        print(f"  ${f.monthly_saving:>10,.2f}/mo  [{f.confidence:<6}] {f.title}: {f.resource}")
+        print(f"  {'':>14}  {f.evidence}")
+        print(f"  {'':>14}  -> {f.recommendation}")
+    if other:
+        rules = sorted({f.title for f in other})
+        print(f"\n  Governance findings with no direct saving: {len(other)} ({', '.join(rules)})")
+    for s in report.skipped:
+        print(f"  Skipped: {s}")
+    if args.out:
+        frame = report.to_frame()
+        if args.out.endswith(".json"):
+            frame.to_json(args.out, orient="records", indent=2)
+        else:
+            frame.to_csv(args.out, index=False)
+        print(f"\n  Wrote {len(frame)} findings to {args.out}")
+
+
+def _cmd_inventory(args: argparse.Namespace) -> None:
+    from .azure_api import pull_inventory
+
+    n = pull_inventory(args.subscription, args.out)
+    print(f"Wrote {n:,} resources to {args.out}/resources.parquet")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="finops", description="Read-only FinOps agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -136,6 +168,19 @@ def main(argv: list[str] | None = None) -> None:
     pl.add_argument("--end", help="YYYY-MM-DD; default yesterday")
     pl.add_argument("--out", default="data/azure")
     pl.set_defaults(func=_cmd_pull)
+
+    sv = sub.add_parser("savings", help="Find waste and estimate monthly savings (read-only)")
+    sv.add_argument("--data", default="data/demo")
+    sv.add_argument("--days", type=int, default=30)
+    sv.add_argument("--top", type=int, default=20)
+    sv.add_argument("--out", help="Write all findings to a .csv or .json file")
+    sv.set_defaults(func=_cmd_savings)
+
+    inv = sub.add_parser("inventory", help="Pull a resource inventory from Azure Resource Graph (read-only)")
+    inv.add_argument("--subscription", required=True, action="append",
+                     help="Subscription ID; repeat for several")
+    inv.add_argument("--out", default="data/azure")
+    inv.set_defaults(func=_cmd_inventory)
 
     args = p.parse_args(argv)
     args.func(args)
