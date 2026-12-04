@@ -2,7 +2,7 @@
 
 A read-only FinOps agent for Azure **and** the developer tools that now sit on the same bill: GitHub Enterprise, GitHub Copilot, Claude, and Replit. It answers questions like *"what is this cost?"*, *"why did it go up?"*, and *"how do I reduce it?"* with numbers taken from queries, never from the model.
 
-> Status: milestone 3 of 5 (savings rules). See [Roadmap](#roadmap).
+> Status: milestone 4 of 5 (AI agent and MCP server). See [Roadmap](#roadmap).
 
 ## Design principles
 
@@ -58,6 +58,34 @@ finops inventory --subscription <subscription-id> --out data/azure
 finops savings --data data/azure
 ```
 
+## Ask the agent
+
+The agent answers questions by calling eight read-only tools (date range, totals, cost by dimension, period comparison, anomalies, forecast, savings findings, explain a resource). Every number in an answer comes from a tool result.
+
+```bash
+pip install -e ".[agent]"
+
+# Claude through the Anthropic API
+export ANTHROPIC_API_KEY=...
+finops ask "Why did costs go up in the last two weeks, and what can we cut?" --data data/demo --show-tools
+
+# A model in Azure AI Foundry, signed in with Entra ID (no API key)
+az login
+export AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com
+export AZURE_OPENAI_DEPLOYMENT=<deployment-name>
+finops ask --provider azure-openai --data data/demo          # interactive session
+```
+
+For enterprise use, run the model in your own tenant (Azure AI Foundry with private networking), so cost data never leaves it. `FINOPS_MODEL` picks the Claude model; `ANTHROPIC_BASE_URL` points the Anthropic provider at another endpoint that serves the Messages API.
+
+### Use the tools from Claude Code or GitHub Copilot (MCP)
+
+```bash
+claude mcp add finops -- finops mcp --data /path/to/data
+```
+
+The same eight tools appear in Claude Code (or any MCP client), marked read-only, so you can ask cost questions from your editor.
+
 ## Savings rules
 
 | Rule | Finds | Saving estimate | Confidence |
@@ -111,8 +139,8 @@ All names, IDs, and prices are illustrative.
 | 1 | Data layer: FOCUS schema, synthetic generator, Azure export import, DuckDB store | Done |
 | 2 | Cost explorer: trends, anomalies, month-end forecast, direct Azure connection | Done |
 | 3 | Savings rules with estimated monthly savings, Resource Graph inventory | Done |
-| 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Next |
-| 5 | Portal (Streamlit), IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Planned |
+| 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Done |
+| 5 | Portal (Streamlit), IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Next |
 
 ## License
 

@@ -119,6 +119,30 @@ def _cmd_inventory(args: argparse.Namespace) -> None:
     print(f"Wrote {n:,} resources to {args.out}/resources.parquet")
 
 
+def _cmd_ask(args: argparse.Namespace) -> None:
+    from .agent import FinOpsAgent, make_provider
+
+    agent = FinOpsAgent(CostStore(args.data), make_provider(args.provider))
+    questions = [args.question] if args.question else None
+    if questions is None:
+        print("FinOps agent (read-only). Ask about your costs; empty line to quit.")
+    while True:
+        q = questions.pop(0) if questions else (None if args.question else input("\n> ").strip())
+        if not q:
+            break
+        print("\n" + agent.ask(q))
+        if args.show_tools:
+            for t in agent.tool_log:
+                print(f"  [tool] {t['tool']} {t['args']}")
+            agent.tool_log.clear()
+
+
+def _cmd_mcp(args: argparse.Namespace) -> None:
+    from .mcp_server import serve
+
+    serve(args.data)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="finops", description="Read-only FinOps agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -181,6 +205,17 @@ def main(argv: list[str] | None = None) -> None:
                      help="Subscription ID; repeat for several")
     inv.add_argument("--out", default="data/azure")
     inv.set_defaults(func=_cmd_inventory)
+
+    ak = sub.add_parser("ask", help="Ask the AI agent about costs (read-only)")
+    ak.add_argument("question", nargs="?", help="One question; omit for an interactive session")
+    ak.add_argument("--data", default="data/demo")
+    ak.add_argument("--provider", default="anthropic", choices=["anthropic", "azure-openai"])
+    ak.add_argument("--show-tools", action="store_true", help="Print the tools the agent called")
+    ak.set_defaults(func=_cmd_ask)
+
+    mc = sub.add_parser("mcp", help="Serve the read-only tools over MCP (stdio)")
+    mc.add_argument("--data", default="data/demo")
+    mc.set_defaults(func=_cmd_mcp)
 
     args = p.parse_args(argv)
     args.func(args)
