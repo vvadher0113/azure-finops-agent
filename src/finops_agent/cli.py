@@ -143,6 +143,19 @@ def _cmd_mcp(args: argparse.Namespace) -> None:
     serve(args.data)
 
 
+def _cmd_portal(args: argparse.Namespace) -> None:
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    env = {**os.environ, "FINOPS_DATA": args.data}
+    app = Path(__file__).with_name("portal.py")
+    subprocess.run([sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port),
+                    "--server.address", args.address, "--browser.gatherUsageStats", "false", "--client.toolbarMode", "viewer"],
+                   env=env, check=False)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="finops", description="Read-only FinOps agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -216,6 +229,12 @@ def main(argv: list[str] | None = None) -> None:
     mc = sub.add_parser("mcp", help="Serve the read-only tools over MCP (stdio)")
     mc.add_argument("--data", default="data/demo")
     mc.set_defaults(func=_cmd_mcp)
+
+    po = sub.add_parser("portal", help="Run the web portal (Streamlit)")
+    po.add_argument("--data", default="data/demo")
+    po.add_argument("--port", type=int, default=8501)
+    po.add_argument("--address", default="localhost")
+    po.set_defaults(func=_cmd_portal)
 
     args = p.parse_args(argv)
     args.func(args)

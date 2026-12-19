@@ -1,0 +1,12 @@
+.git
+.github
+data
+docs
+tests
+infra
+**/__pycache__
+*.duckdb
+.env
+.venv
+CLAUDE.md
+.claude

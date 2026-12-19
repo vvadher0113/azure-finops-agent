@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 azure = ["azure-identity>=1.17", "requests>=2.32"]
+portal = ["streamlit>=1.40"]
 agent = ["anthropic>=0.40", "openai>=1.50", "azure-identity>=1.17", "mcp>=1.2"]
 
 [project.scripts]

@@ -1,0 +1,44 @@
+name: Deploy to Azure
+
+# Manual deploy with OIDC (workload identity federation). No stored Azure secrets.
+# Repo variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP
+# Repo secrets (optional, for sign-in): FINOPS_AUTH_CLIENT_ID, FINOPS_AUTH_CLIENT_SECRET
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Container image
+        default: ghcr.io/vvadher0113/azure-finops-agent:latest
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if
+        env:
+          FINOPS_AUTH_CLIENT_ID: ${{ secrets.FINOPS_AUTH_CLIENT_ID }}
+          FINOPS_AUTH_CLIENT_SECRET: ${{ secrets.FINOPS_AUTH_CLIENT_SECRET }}
+        run: |
+          az deployment group what-if -g "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --parameters infra/main.bicepparam --parameters image="${{ inputs.image }}"
+      - name: Deploy
+        env:
+          FINOPS_AUTH_CLIENT_ID: ${{ secrets.FINOPS_AUTH_CLIENT_ID }}
+          FINOPS_AUTH_CLIENT_SECRET: ${{ secrets.FINOPS_AUTH_CLIENT_SECRET }}
+        run: |
+          az deployment group create -g "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --parameters infra/main.bicepparam --parameters image="${{ inputs.image }}" \
+            --query properties.outputs.url.value -o tsv

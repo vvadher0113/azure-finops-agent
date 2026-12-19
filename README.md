@@ -2,7 +2,9 @@
 
 A read-only FinOps agent for Azure **and** the developer tools that now sit on the same bill: GitHub Enterprise, GitHub Copilot, Claude, and Replit. It answers questions like *"what is this cost?"*, *"why did it go up?"*, and *"how do I reduce it?"* with numbers taken from queries, never from the model.
 
-> Status: milestone 4 of 5 (AI agent and MCP server). See [Roadmap](#roadmap).
+> Status: milestones 1 to 5 done (data, analytics, savings rules, AI agent, portal and deployment). See [Roadmap](#roadmap).
+
+![Portal overview](docs/images/portal-overview.png)
 
 ## Design principles
 
@@ -18,8 +20,8 @@ Sources                          Store                    Logic                 
 Azure Cost exports (FOCUS) ──┐
 Azure Advisor, Resource Graph├──> Parquet + DuckDB ──>  Savings rules ──┐
 GitHub and Copilot billing   │    (Azure Data Explorer   Forecasts      ├──> Agent (read-only tools)
-Claude and Replit usage   ───┘     at scale)                            │     ├─ Streamlit dashboard + chat
-                                                                        │     ├─ Weekly report
+Claude and Replit usage   ───┘     at scale)                            │     ├─ Streamlit portal + chat
+                                                                        │     ├─ CLI
                                                                         └──── └─ MCP server (Claude Code, Copilot)
 ```
 
@@ -86,6 +88,53 @@ claude mcp add finops -- finops mcp --data /path/to/data
 
 The same eight tools appear in Claude Code (or any MCP client), marked read-only, so you can ask cost questions from your editor.
 
+## Portal
+
+```bash
+pip install -e ".[portal]"
+finops portal --data data/demo          # http://localhost:8501
+```
+
+| View | Shows |
+| --- | --- |
+| Overview | Month to date, month-end forecast, daily run rate, savings found, daily cost by provider, biggest movers |
+| Billing explorer | Cost by any dimension (service, resource group, tag, region...) for any date range, with CSV download |
+| Savings | Every finding with evidence and recommendation, filterable by rule, with CSV download |
+| Developer tools | GitHub, Copilot, Claude, and Replit spend, plus inactive seats |
+| Ask AI | Chat with the read-only agent (set `FINOPS_PROVIDER` to `anthropic` or `azure-openai`) |
+
+![Savings view](docs/images/portal-savings.png)
+
+## Deploy to Azure
+
+The portal runs as a container on Azure Container Apps, behind Entra ID sign-in, with a managed identity that only ever gets reader roles.
+
+```bash
+# Run the container locally (synthetic data is generated on start-up)
+docker build -t finops-agent .
+docker run -p 8501:8501 finops-agent
+
+# Deploy (Bicep: Log Analytics, managed identity, Container Apps environment and app, Easy Auth)
+az group create -n rg-finops -l westus2
+export FINOPS_AUTH_CLIENT_ID=<app-registration-client-id>
+export FINOPS_AUTH_CLIENT_SECRET=<client-secret>
+az deployment group create -g rg-finops --parameters infra/main.bicepparam
+```
+
+- **Sign-in:** create an Entra app registration with redirect URI `https://<app-url>/.auth/login/aad/callback` and pass its client ID and secret. Unauthenticated users are sent to sign in.
+- **Access to costs:** set `grantSubscriptionReader = true` to give the identity Reader and Cost Management Reader on the subscription (the deployer needs rights to assign roles), or assign them yourself.
+- **Image:** tagging `v*` publishes `ghcr.io/vvadher0113/azure-finops-agent` through the release workflow.
+
+### GitHub Actions
+
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| `ci.yml` | Every push and pull request | Tests on Python 3.11 and 3.12, Bicep build and lint, container build |
+| `release.yml` | Tags `v*` | Builds and pushes the image to GitHub Container Registry |
+| `deploy.yml` | Manually | Signs in to Azure with OIDC (no stored Azure secrets), runs what-if, then deploys |
+
+Every action is pinned to a full commit SHA. For `deploy.yml`, create a federated credential on an Entra app for this repo's `production` environment and set the repo variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `AZURE_RESOURCE_GROUP`.
+
 ## Savings rules
 
 | Rule | Finds | Saving estimate | Confidence |
@@ -140,7 +189,8 @@ All names, IDs, and prices are illustrative.
 | 2 | Cost explorer: trends, anomalies, month-end forecast, direct Azure connection | Done |
 | 3 | Savings rules with estimated monthly savings, Resource Graph inventory | Done |
 | 4 | Agent: read-only tools, Azure AI Foundry or Claude, MCP server | Done |
-| 5 | Portal (Streamlit), IaC (Bicep and Terraform with AVM), GitHub Actions with OIDC | Next |
+| 5 | Portal (Streamlit), container, Bicep for Container Apps with Entra sign-in, GitHub Actions with OIDC | Done |
+| 6 | Terraform option, scheduled weekly report, Azure Data Explorer for large estates | Planned |
 
 ## License
 
